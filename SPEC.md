@@ -8,10 +8,11 @@
 
 - 用户使用 `II` 登录。
 - 登录后，系统向 `chain-fusion-signer` 请求并展示当前用户的默认地址信息。
-- MVP 必须支持三类链身份：
-  - `Ethereum` 地址
+- MVP 必须支持以下链族身份：
+  - `EVM` 地址
   - `Solana` 公钥 / 地址
   - `Bitcoin` 地址
+  - `Internet Computer` principal / account 标识
 - 用户可以像 `MetaMask` 一样新增账户地址。
 
 说明：
@@ -44,14 +45,24 @@
 
 - 接入 `Internet Identity`
 - 登录后识别当前用户 principal
+- 前端支持代码级运行环境开关：
+  - `local signer + local II`
+  - `local signer + production II`
+  - `production signer + production II`
 - 为当前登录用户创建或读取钱包档案
 - 为当前账户返回以下默认地址
-  - `ethereum`
+  - `evm`
   - `solana`
   - `bitcoin`
+  - `internet-computer`
 - 支持新增账户
 - 支持在前端切换账户并查看该账户在不同链上的地址
 - 现有余额查询流程继续可用，查询地址改为“当前登录账户对应链地址”
+- 当前版本 backend 不持久化地址
+- 当前前端每次都直接向 `chain-fusion-signer` 请求地址
+- 地址和签名仍由前端直连 signer，但支付模式改为 OISY 风格的 `PatronPaysIcrc2Cycles`
+- backend 负责预先为当前登录用户初始化 signer allowance，并在本地开发时为自身 cycles ledger 账户补充 sponsor 余额
+- 用户侧不需要手动执行 `cycles_ledger approve`
 
 ### 3.2 暂不做
 
@@ -72,11 +83,12 @@
 
 一个 `WalletProfile` 下可以有多个账户 `WalletAccount`。
 
-每个 `WalletAccount` 都包含同一组派生索引下的三类链地址：
+每个 `WalletAccount` 都包含同一组派生索引下的四类链标识：
 
-- 1 个 `Ethereum` 地址
+- 1 个 `EVM` 地址
 - 1 个 `Solana` 公钥 / 地址
 - 1 个 `Bitcoin` 地址
+- 1 个 `ICP` principal / account 标识
 
 也就是说，MVP 中“新增地址”实际定义为“新增一个账户组”，而不是只新增单链地址。
 
@@ -123,29 +135,35 @@ MVP 明确使用 `caller principal + account index` 作为派生路径标识。
 
 MVP 约束：
 
-- 同一个账户组下的 `ETH / SOL / BTC` 地址都基于同一个账户索引生成
+- 当前版本同一个账户组下的 `EVM / SOL / BTC` 标识都基于同一个账户索引生成
+- `ICP` 当前仍直接显示登录用户 principal，不通过 signer 派生子账户
 - backend 必须保证同一 principal 和同一 index 生成结果稳定
 - 不允许跳号或复用已存在 index
 
 ## 5. 网络范围
 
-MVP 只正式支持以下三类网络入口：
+MVP 只正式支持以下四类网络入口：
 
-- `ethereum`
+- `evm`
 - `solana`
 - `bitcoin`
+- `internet-computer`
 
-现有前端配置里虽然存在很多网络，但这些网络没有明确的 signer 地址来源，不应在 MVP 中继续对用户暴露为“已支持”。
+说明：
+
+- `evm` 表示一组复用同一地址的 EVM 网络族。
+- MVP UI 中可以展示多个 EVM 网络名，例如 `Ethereum / Base / Arbitrum / Optimism / Polygon / BSC`，但地址来源是同一个 EVM signer 地址。
+- `TRON / TON / NEAR / Aptos / Sui` 等链从 UI 和实现中移除，不再对用户暴露为“已支持”。
 
 实现要求：
 
 - 由 backend 的 `wallet_networks` 或等价接口只返回上述 MVP 网络
 - 前端网络选择器只显示 backend 返回的网络
 
-后续如果要扩展更多 EVM 链，再在下一版 spec 中明确：
+本版明确：
 
-- 是否复用同一个 EVM 地址
-- 是否分别展示 Base / Arbitrum / Optimism / Polygon / BSC 等
+- `Base / Arbitrum / Optimism / Polygon / BSC / Avalanche / OKX` 等均归入 `evm` 地址族
+- 是否展示哪些 EVM 网络名，取决于前端配置，但地址派生逻辑不变
 
 ## 6. 用户流程
 
@@ -158,30 +176,49 @@ MVP 只正式支持以下三类网络入口：
 ### 6.2 登录成功
 
 - 前端拿到登录身份
+- 前端根据代码中的 runtime 开关，连接本地或生产 `II / signer`
+- 前端先调用 backend 的 `allow_signing`
+- 前端使用带身份的 signer actor 直接向 `chain-fusion-signer` 请求地址
 - 前端使用带身份的 actor 调用 backend
-- backend 根据 caller principal 读取或初始化 `WalletProfile`
-- 如果该用户没有账户，则自动创建 `Account 1`
-- backend 为 `Account 1` 请求或读取：
-  - `ETH` 地址
+- 前端内置默认 RPC；如果环境变量存在，则优先使用环境变量覆盖
+- `Solana` 与 `Bitcoin` 余额必须由前端直接调用配置的 RPC / HTTP API 查询
+- backend 当前不持久化 `WalletProfile`
+- `WalletProfile / WalletAccount` 结构作为后续版本预留
+- 前端为 `Account 1` 请求或读取：
+  - `EVM` 地址
   - `SOL` 公钥 / 地址
   - `BTC` 地址
+  - `ICP` principal / account 标识
 - 前端默认选中 `Account 1`
 - 前端根据当前选中的网络展示对应地址
 
 ### 6.3 切换网络
 
-- 切换到 `ethereum` 时，展示当前账户的 `ethereum_address`
+- 切换到 `evm` 或任一 EVM 网络时，展示当前账户的 `evm_address`
 - 切换到 `solana` 时，展示当前账户的 `solana_address`
 - 切换到 `bitcoin` 时，展示当前账户的 `bitcoin_address`
+- 切换到 `internet-computer` 时，展示当前登录 principal
 - 余额查询使用当前显示的地址
+- `internet-computer` 不通过 signer 取地址，直接显示当前登录 principal
+- `internet-computer` 余额由前端直接查询当前环境对应的 ICP ledger
+- 本地开发模式下，前端查询本地 ICP ledger
+- 如果本地 ICP ledger 未配置，前端明确提示先运行 `tool/deploy-local-icp-ledger.sh`
+- `solana` 余额由前端调用 `RPC_SOLANA`
+- `bitcoin` 余额由前端调用 `RPC_BITCOIN`
+- 若内置默认 `blockstream` 在浏览器直连失败，前端可以只对默认值启用浏览器兼容回退，但用户显式配置的 `RPC_BITCOIN` 必须优先使用
 
 ### 6.4 新增账户
 
 - 用户点击 “Add account”
-- backend 为当前 principal 创建下一个派生索引账户
-- backend 调用 signer 生成该索引下的三类链地址
+- 当前版本账户索引由前端状态维护
+- 前端按新账户索引调用 signer 生成该索引下的链地址 / 公钥
+- 当前版本不把新账户结果写回 backend
 - frontend 刷新账户列表
 - frontend 自动切换到新建账户
+- frontend 每次切换账户时，都重新按 `<principal><index>` 直接请求 signer
+- `Account 1 => <principal>0`
+- `Account 2 => <principal>1`
+- `Account 3 => <principal>2`
 
 ## 7. 系统职责划分
 
@@ -189,38 +226,50 @@ MVP 只正式支持以下三类网络入口：
 
 - 负责 `II` 登录 / 登出
 - 维护登录态
+- 创建带身份的 signer actor
 - 创建带身份的 backend actor
+- 在调用 signer 前先确保 backend sponsor allowance 已就绪
 - 请求钱包档案
 - 展示账户列表、当前账户、当前链地址
 - 触发新增账户
 - 用当前账户地址发起余额查询、转账
+- 对 `solana / bitcoin` 的原生余额查询直接调用前端配置的 RPC / HTTP API
+- 对 `internet-computer` 的原生余额查询直接调用当前环境的 ICP ledger canister
+- 在地址不存在时直接向 signer 请求地址
+- 当前版本不将 signer 返回的地址结果写回 backend
+- 根据前端代码配置选择连接本地或生产 `II / signer`
 
 ### 7.2 Backend Canister 职责
 
 - 识别调用者 principal
-- 管理 `WalletProfile` 持久化
-- 管理账户索引递增
-- 与 `chain-fusion-signer` 交互
-- 返回标准化的钱包数据给前端
+- 不代替前端向 signer 取地址或签名
+- 负责为当前用户初始化 signer sponsor allowance
+- 在本地开发模式下，负责把 backend canister cycles 补到 cycles ledger 账户，供 patron sponsor 使用
 - 拒绝匿名用户的敏感操作
+- 地址 / 公钥 / 派生路径持久化功能保留到后续版本
+- 后续可在不改接口语义的前提下启用存储
 
 ### 7.3 chain-fusion-signer 职责
 
-- 根据 backend 的请求，为指定账户索引返回目标链地址或公钥
+- 根据前端的请求，为当前登录用户返回目标链地址或公钥
 - 支持至少：
-  - EVM / Ethereum 地址
+  - EVM 地址
   - Solana 公钥 / 地址
   - Bitcoin 地址
+  - ICP 不依赖 signer，直接使用当前 principal
 
 注意：
 
-- 前端不直接调用 signer。
-- 前端只调用本项目 backend。
-- signer 的实际 candid 方法名以真实服务定义为准，前端不得硬编码 signer 接口细节。
+- 前端直接调用 signer。
+- backend 不负责代替用户调用 signer 生成地址，否则 caller principal 会变成 backend canister。
+- signer 支付类型使用 `PatronPaysIcrc2Cycles`
+- `patron` 固定为 backend canister principal
+- backend 通过 `allow_signing` 预先在 cycles ledger 上为 signer 设置针对当前用户的 allowance
+- signer 的实际 candid 方法名以真实服务定义为准，但前端可以封装 actor 进行直接调用。
 
 ## 8. 数据模型
 
-建议 backend 使用稳定存储维护以下结构。
+以下数据结构为后续版本预留，当前版本未启用地址持久化。
 
 ### 8.1 WalletProfile
 
@@ -242,10 +291,11 @@ struct WalletAccount {
     index: u32,                // 派生索引，从 0 开始
     name: String,              // 如 "Account 1"
     derivation_path: String,   // 如 "<principal>0"
-    ethereum_address: String,
+    evm_address: String,
     solana_address: String,
     solana_public_key: String, // 若 signer 只返回地址，可与 address 保持一致或留空
     bitcoin_address: String,
+    icp_principal: String,
     created_at_ns: u64,
 }
 ```
@@ -269,12 +319,12 @@ MVP 推荐提供以下高层接口，而不是让前端继续按“每条链一�
 - `wallet_add_account() -> WalletAccountView`
   - 为当前 caller 新增一个账户
 - `wallet_networks() -> vec<WalletNetworkInfo>`
-  - MVP 返回 `ethereum/solana/bitcoin`
+  - MVP 返回 `evm/solana/bitcoin/internet-computer`
 
 ### 9.3 地址读取
 
 - `wallet_address(network: String, account_id: opt String) -> WalletAddressResponse`
-  - 从当前用户账户档案中读地址
+  - 当前版本前端直接请求 signer 地址
   - 不直接暴露 signer 细节
 
 ### 9.4 余额/转账
@@ -284,29 +334,53 @@ MVP 推荐提供以下高层接口，而不是让前端继续按“每条链一�
 - 地址来源不再依赖 `xxx_request_address`
 - 地址统一来自 `wallet_profile` 中当前账户的链地址
 
-## 10. Backend 与 signer 的集成要求
+## 10. 前端与 signer / backend 的集成要求
 
-backend 集成 signer 时遵循以下原则：
+前端与 backend / signer 集成时遵循以下原则：
 
 - 地址派生以 “当前用户 principal + 账户索引” 为输入语义
 - 派生路径字符串格式固定为 `"<principal><index>"`
 - 第一组地址必须使用 `principal0`
 - 实际 signer 所需参数格式，以 signer candid 为准
-- 若 signer 接口区分链类型，backend 在内部做映射
-- 若 signer 返回的是公钥而不是最终地址，backend 负责转换成前端需要展示的地址格式
+- 前端直接调用 signer 时，必须保持登录 principal 与地址派生 principal 一致
+- 若 signer 接口区分链类型，前端在内部做映射
+- 若 signer 返回的是公钥而不是最终地址，前端负责转换成前端需要展示的地址格式，或写回 backend 时一并保存
+- 当前版本 backend 不保存地址；“写回 backend” 属于后续预留能力
+- `chain-fusion-signer` 不需要额外前端 SDK 包；前端直接用 actor 调用即可
+- 地址查询当前固定为前端直连 signer，每次重新请求
+- 交易签名仍保持前端直连 signer，不走 backend 代理
+- 当前 signer 支付模型固定为 `PatronPaysIcrc2Cycles`
+- 用户不需要手动 `approve`
+- backend 需要保证 signer sponsor allowance 在地址查询和签名前可用
+- 本地开发环境允许使用较小的 sponsor cycles 阈值，避免 fresh local replica 因初始 cycles 偏小而无法完成 allow_signing
+- 前端构建交易时使用各链自己的 SDK：
+  - EVM 当前使用 `viem`
+  - Solana / Bitcoin / ICP 在对应发送流程接入后分别使用各自链 SDK
+- 默认 RPC 如下：
+  - `ethereum`: `https://ethereum-rpc.publicnode.com`
+  - `sepolia`: `https://ethereum-sepolia-rpc.publicnode.com`
+  - `base`: `https://base-rpc.publicnode.com`
+  - `bsc`: `https://bsc-rpc.publicnode.com`
+  - `arbitrum`: `https://arbitrum-one-rpc.publicnode.com`
+  - `optimism`: `https://optimism-rpc.publicnode.com`
+  - `avalanche`: `https://avalanche-c-chain-rpc.publicnode.com`
+  - `okx`: `https://xlayerrpc.okx.com`
+  - `polygon`: `https://polygon-bor-rpc.publicnode.com`
+  - `solana`: `https://api.mainnet-beta.solana.com`
+  - `bitcoin`: `https://blockstream.info/api`
 
 MVP 建议的内部逻辑：
 
 1. 创建账户时，确定新的 `account_index`
 2. 构造派生路径字符串 `format!("{principal}{account_index}")`
-3. 调用 signer 获取：
+3. 前端调用 signer 获取：
    - EVM 地址
    - Solana 公钥/地址
    - Bitcoin 地址
-4. 持久化到账户记录
-5. 返回标准化结果给前端
+4. 当前版本直接返回前端使用
+5. 后续版本可选启用持久化到账户记录
 
-如果 signer 的实际接口要求 `vec blob` 类型的 derivation path，backend 负责把上述字符串规则映射到 signer 需要的参数格式；但业务语义必须保持为：
+如果 signer 的实际接口要求 `vec blob` 类型的 derivation path，前端负责把上述字符串规则映射到 signer 需要的参数格式；但业务语义必须保持为：
 
 - `Account 1 => principal0`
 - `Account 2 => principal1`
@@ -317,6 +391,7 @@ MVP 建议的内部逻辑：
 - signer 请求失败时，账户创建应整体失败，避免只写入半成品账户
 - 返回可读错误信息
 - 匿名调用返回明确未登录错误
+- 后续若启用 backend 持久化，持久化失败时必须返回明确错误
 
 ## 11. 前端改造要求
 
@@ -350,6 +425,7 @@ MVP 建议的内部逻辑：
 
 - 页面地址字段立即切换
 - 后续余额查询基于该账户地址执行
+- EVM 交易签名也必须使用当前选中账户的同一派生路径
 
 ### 11.3 地址展示
 
@@ -359,6 +435,8 @@ MVP 建议的内部逻辑：
 
 - 默认由登录后的当前账户地址自动填充
 - 用户可以复制地址
+- 资产列表必须始终显示，第一项固定为当前链主币 / 原生资产
+- 后续如有 token，再从第二项开始追加显示
 - 不要求手工编辑地址作为主流程
 
 如果为了调试仍保留手工输入模式，应明确区分：
@@ -372,9 +450,10 @@ MVP 默认走 `wallet mode`。
 
 网络切换必须与账户地址联动：
 
-- `ethereum` 使用当前账户 `ethereum_address`
+- `evm` 或任一 EVM 网络使用当前账户 `evm_address`
 - `solana` 使用当前账户 `solana_address`
 - `bitcoin` 使用当前账户 `bitcoin_address`
+- `internet-computer` 使用当前登录 principal
 
 ### 11.5 未登录态
 
@@ -450,11 +529,12 @@ MVP 默认走 `wallet mode`。
 1. 用户可以通过 `II` 成功登录。
 2. 登录后自动获得一个默认账户。
 3. 默认账户可看到：
-   - `ETH` 地址
+   - `EVM` 地址
    - `SOL` 地址 / 公钥
    - `BTC` 地址
+   - `ICP` 标识
 4. 用户可以点击 “Add account” 新增第二个账户。
-5. 切换账户后，三个链地址随之变化。
+5. 切换账户后，`EVM / SOL / BTC` 地址随之变化，`ICP` 继续显示当前登录 principal。
 6. 切换网络后，地址展示正确映射到当前账户的对应链地址。
 7. 未登录时不能新增账户，也不会误请求用户钱包数据。
 
@@ -465,7 +545,7 @@ MVP 默认走 `wallet mode`。
 - 先完成 `II + wallet profile + add account + address switch`
 - 再适配现有余额查询
 - 不在本轮引入“导入私钥/导入助记词”
-- 不在本轮支持超出 `ethereum/solana/bitcoin` 之外的新链
+- 不在本轮支持超出 `evm/solana/bitcoin/internet-computer` 之外的新链
 
 ## 17. 待确认项
 
@@ -476,7 +556,8 @@ MVP 默认走 `wallet mode`。
 默认假设：
 
 - 新增的是一个多链账户组
-- 每次新增同时生成 `ETH/SOL/BTC` 三个地址
+- 每次新增同时生成 `EVM/SOL/BTC` 三类 signer 标识
+- `ICP` 当前继续直接使用登录 principal
 - 派生路径按 `principal + index` 递增，首个账户为 `principal0`
 
 ### 17.2 Solana 返回字段
@@ -490,7 +571,7 @@ MVP 默认走 `wallet mode`。
 
 默认假设：
 
-- 当前多网络列表先收敛到 MVP 三链
+- 当前多网络列表先收敛到 `EVM / Solana / Bitcoin / Internet Computer`
 - 其他网络不在本轮上线范围
 
 ---

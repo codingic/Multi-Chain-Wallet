@@ -1,6 +1,6 @@
 # Multi-Chain Wallet
 
-An Internet Computer wallet frontend that uses production Internet Identity for login and the production `chain-fusion-signer` canister for signing.
+An Internet Computer wallet frontend that uses Internet Identity for login and `chain-fusion-signer` for multi-chain address derivation and signing.
 
 ## Current Scope
 
@@ -8,8 +8,8 @@ Supported network families:
 
 - EVM
 - Solana
-- Internet Computer
 - Bitcoin
+- Internet Computer
 
 Removed from scope:
 
@@ -20,83 +20,213 @@ Removed from scope:
 - Sui
 - Solana Testnet
 
-## Current Status
+## Implemented Now
 
-Implemented now:
+- Internet Identity login and logout
+- Code-level frontend runtime switch:
+  - local signer + local II
+  - production signer + production II
+- OISY-style patron sponsor flow:
+  - frontend calls signer directly
+  - backend prepares signer allowance for the current user
+  - user does not manually run `approve`
+- Account selector in the top bar
+- Add account button in the top bar
+- Account switching in the frontend
+- Account derivation rule for signer-backed chains:
+  - `Account 1 => <principal>0`
+  - `Account 2 => <principal>1`
+  - `Account 3 => <principal>2`
+- EVM address derived from signer public key
+- Solana address derived from signer Schnorr public key
+- Bitcoin mainnet address derived from signer secp256k1 public key
+- ICP address shown as the currently logged in principal
+- Native balances queried directly from frontend:
+  - EVM via configured RPC
+  - Solana via configured RPC
+  - Bitcoin via configured HTTP API
+  - ICP via the configured ICP ledger canister
+- EVM transactions built in the frontend, signed by `chain-fusion-signer`, and broadcast through configured RPC endpoints
+- Token list always shows the native asset first
 
-- Login through production Internet Identity: `https://identity.internetcomputer.org`
-- Frontend signer target fixed to production `chain-fusion-signer`: `grghe-syaaa-aaaar-qabyq-cai`
-- Local frontend can connect to production II and production signer
-- EVM address request is sent directly from the frontend to signer
-- EVM balances are queried from chain RPC endpoints configured in environment variables
-- EVM transactions are built in the frontend, signed by signer, and broadcast through configured RPC endpoints
-- UI keeps only these families: EVM, Solana, ICP, BTC
+## Not Finished Yet
 
-Not finished yet:
+- Solana transaction build + signer signature + broadcast
+- Bitcoin transaction build + signer signature + broadcast
+- ICP transfer flow
+- Backend address persistence
 
-- Solana transaction building, signing flow, and broadcast
-- ICP transaction building, signing flow, and broadcast
-- BTC transaction building, signing flow, and broadcast
+## Account Model
 
-## EVM Networks in UI
+One Internet Identity principal owns one wallet profile in the frontend session.
 
-- Ethereum
-- Sepolia
-- Base
-- BNB Smart Chain
-- Arbitrum
-- Optimism
-- Avalanche
-- OKX Chain
-- Polygon
+Each account slot represents one shared derivation index across:
 
-## Architecture
+- EVM
+- Solana
+- Bitcoin
 
-Current request path for EVM:
+ICP is different in the current version:
 
-`Frontend -> Internet Identity -> production signer -> chain RPC`
+- ICP does not use signer derivation yet
+- ICP currently shows the logged-in principal directly
 
-Address flow:
+Derivation examples:
 
-- User logs in with Internet Identity
-- Frontend creates an authenticated actor for the production signer
-- Frontend requests the caller ETH address from signer
-- Frontend loads native balance and token balances from RPC
+- principal `uabny-u6ias-zxqz4-5g4rg-vvvnz-ojvsf-b6prf-ilo2b-3apvg-r5bw5-4qe`
+- `Account 1` derivation text: `uabny-u6ias-zxqz4-5g4rg-vvvnz-ojvsf-b6prf-ilo2b-3apvg-r5bw5-4qe0`
+- `Account 2` derivation text: `uabny-u6ias-zxqz4-5g4rg-vvvnz-ojvsf-b6prf-ilo2b-3apvg-r5bw5-4qe1`
 
-Transaction flow:
+## Runtime Modes
 
-- Frontend builds an EIP-1559 transaction
-- Frontend requests signer to sign the transaction
-- Frontend broadcasts the signed raw transaction through RPC
+Frontend runtime selection is in code:
 
-## Principal Notes
-
-If the frontend runs on `localhost` and production runs on a different origin, Internet Identity will normally derive different principals for those two origins.
-
-That means:
-
-- Local frontend login principal is not guaranteed to equal production frontend login principal
-- If the same principal is required across origins, `derivationOrigin` and alternative origin configuration must be added
-
-## Environment Variables
-
-RPC URLs are read from the project environment and exposed to Vite with the `RPC_` prefix.
-
-Common examples:
-
-```env
-RPC_ETHEREUM=https://...
-RPC_SEPOLIA=https://...
-RPC_BASE=https://...
-RPC_BSC=https://...
-RPC_ARBITRUM=https://...
-RPC_OPTIMISM=https://...
-RPC_AVALANCHE=https://...
-RPC_OKX=https://...
-RPC_POLYGON=https://...
+```js
+// frontend/src/config/runtime.js
+export const FRONTEND_RUNTIME_MODE = 'local';
 ```
 
-If an EVM RPC is not configured, the app can still request a signer signature, but it cannot broadcast the signed transaction.
+Main runtime file:
+
+- [frontend/src/config/runtime.js](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/config/runtime.js)
+
+Generated local overrides:
+
+- [frontend/src/config/localRuntime.generated.js](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/config/localRuntime.generated.js)
+
+Current modes:
+
+- `local`
+  - local IC host
+  - local signer
+  - local II
+  - local ICP ledger
+- `production`
+  - production IC host
+  - production signer
+  - production II
+  - production ICP ledger
+
+Important:
+
+- local II canister id is generated by `tool/deploy-local-internet-identity.sh`
+- after local II changes, frontend needs a fresh dev reload or rebuilt frontend bundle
+
+## Address, Balance, and Signing Flows
+
+### Login flow
+
+`Frontend -> Internet Identity -> authenticated signer actor + authenticated backend actor`
+
+### Address flow
+
+For EVM, Solana, and Bitcoin:
+
+`Frontend -> backend allow_signing -> chain-fusion-signer -> frontend derives display address`
+
+For ICP:
+
+`Frontend -> current logged-in principal`
+
+### Balance flow
+
+- EVM native/token balances:
+  - frontend queries configured EVM RPC
+- Solana native balances:
+  - frontend queries `RPC_SOLANA` or built-in default
+- Bitcoin native balances:
+  - frontend queries `RPC_BITCOIN` or built-in default
+- ICP balances:
+  - frontend queries the configured ICP ledger canister
+
+### Signing flow
+
+Current EVM send path:
+
+`Frontend builds tx -> signer signs -> frontend broadcasts raw tx through RPC`
+
+## RPC Configuration
+
+RPC URLs are read from environment variables with the `RPC_` prefix and fall back to code defaults.
+
+Current defaults in scope:
+
+```env
+RPC_ETHEREUM=https://ethereum-rpc.publicnode.com
+RPC_SEPOLIA=https://ethereum-sepolia-rpc.publicnode.com
+RPC_BASE=https://base-rpc.publicnode.com
+RPC_POLYGON=https://polygon-bor-rpc.publicnode.com
+RPC_ARBITRUM=https://arbitrum-one-rpc.publicnode.com
+RPC_OPTIMISM=https://optimism-rpc.publicnode.com
+RPC_BSC=https://bsc-rpc.publicnode.com
+RPC_AVALANCHE=https://avalanche-c-chain-rpc.publicnode.com
+RPC_OKX=https://xlayerrpc.okx.com
+RPC_SOLANA=https://api.mainnet-beta.solana.com
+RPC_BITCOIN=https://blockstream.info/api
+```
+
+Notes:
+
+- `RPC_SOLANA` must allow browser access
+- `RPC_BITCOIN` must expose a Blockstream-style address API
+- if the built-in default Bitcoin endpoint is blocked in the browser, the frontend can try `mempool.space` as a fallback
+
+## Local Tooling
+
+Local helper scripts live under:
+
+- [tool](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool)
+
+Main scripts:
+
+- [tool/deploy-local-internet-identity.sh](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool/deploy-local-internet-identity.sh)
+- [tool/deploy-local-cycles-ledger.sh](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool/deploy-local-cycles-ledger.sh)
+- [tool/deploy-local-chain-fusion-signer.sh](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool/deploy-local-chain-fusion-signer.sh)
+- [tool/deploy-local-icp-ledger.sh](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool/deploy-local-icp-ledger.sh)
+- [tool/deploy-local-tool-stack.sh](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool/deploy-local-tool-stack.sh)
+- [tool/import-local-signer-artifacts.sh](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool/import-local-signer-artifacts.sh)
+
+One-shot local dependency deploy:
+
+```bash
+bash tool/deploy-local-tool-stack.sh
+```
+
+Signer artifacts are expected under:
+
+```bash
+tool/artifacts/chain-fusion-signer/out
+```
+
+Supported files:
+
+- `signer.wasm.gz`
+- `signer.did`
+- `signer.args.did`
+
+Import existing signer artifacts:
+
+```bash
+bash tool/import-local-signer-artifacts.sh /path/to/chain-fusion-signer/out
+```
+
+## Install Modes
+
+All local deploy scripts now default to:
+
+- existing canister: `upgrade`
+- fresh canister: `install`
+
+This makes local restarts safer when you want to keep state.
+
+If you really want a destructive reinstall:
+
+```bash
+SIGNER_MODE=reinstall bash tool/deploy-local-chain-fusion-signer.sh
+LEDGER_MODE=reinstall bash tool/deploy-local-cycles-ledger.sh
+II_MODE=reinstall bash tool/deploy-local-internet-identity.sh
+ICP_LEDGER_MODE=reinstall bash tool/deploy-local-icp-ledger.sh
+```
 
 ## Local Development
 
@@ -106,31 +236,39 @@ Install dependencies:
 npm install
 ```
 
-Run the frontend:
+Run frontend dev server:
 
 ```bash
 npm run dev --workspace frontend
 ```
 
-Build the frontend:
+Build frontend:
 
 ```bash
 npm run build --workspace frontend
 ```
 
-## Repository Notes
+## Notes
 
-Relevant files:
+- local and production origins usually do not get the same II principal by default
+- if you need the same principal across origins, you need `derivationOrigin` and alternative origin configuration
+- current local tool stack depends on a working local `dfx` network
+- if you run `dfx start --clean`, local canisters need to be redeployed
 
-- `frontend/src/App.jsx`
-- `frontend/src/api/signer.js`
-- `frontend/src/api/evm.js`
-- `frontend/src/config/networks.js`
-- `SPEC.md`
+## Key Files
+
+- [SPEC.md](/Users/wangbinmac/gith/Multi-Chain-Wallet/SPEC.md)
+- [frontend/src/config/runtime.js](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/config/runtime.js)
+- [frontend/src/api/signer.js](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/api/signer.js)
+- [frontend/src/api/evm.js](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/api/evm.js)
+- [frontend/src/api/nonEvm.js](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/api/nonEvm.js)
+- [frontend/src/features/wallet](/Users/wangbinmac/gith/Multi-Chain-Wallet/frontend/src/features/wallet)
+- [backend/lib.rs](/Users/wangbinmac/gith/Multi-Chain-Wallet/backend/lib.rs)
+- [tool](/Users/wangbinmac/gith/Multi-Chain-Wallet/tool)
 
 ## Verification
 
-Latest frontend production build verified locally with:
+Latest frontend build verified locally with:
 
 ```bash
 npm run build --workspace frontend

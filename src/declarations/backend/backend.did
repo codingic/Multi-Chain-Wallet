@@ -1,1 +1,44 @@
-service : { greet : (text) -> (text) query; set_greeting : (text) -> () }
+type AddressResponse = record {
+  network : text;
+  message : opt text;
+  address : text;
+  key_name : opt text;
+  public_key_hex : opt text;
+};
+type AllowSigningResponse = record {
+  allowance_refreshed : bool;
+  message : opt text;
+  ready : bool;
+};
+type Result = variant { Ok : AllowSigningResponse; Err : WalletError };
+type Result_1 = variant { Ok : AddressResponse; Err : WalletError };
+type ServiceInfo = record {
+  owner : opt principal;
+  note : opt text;
+  version : text;
+  caller : principal;
+  paused : bool;
+};
+type WalletError = variant {
+  Internal : text;
+  Paused;
+  InvalidInput : text;
+  Forbidden;
+  Unimplemented : record { network : text; operation : text };
+};
+type WalletNetworkInfo = record { id : text };
+service : {
+  allow_signing : () -> (Result);
+  arbitrum_request_address : () -> (Result_1);
+  avalanche_request_address : () -> (Result_1);
+  base_request_address : () -> (Result_1);
+  bsc_request_address : () -> (Result_1);
+  ethereum_request_address : () -> (Result_1);
+  okx_request_address : () -> (Result_1);
+  optimism_request_address : () -> (Result_1);
+  polygon_request_address : () -> (Result_1);
+  sepolia_request_address : () -> (Result_1);
+  service_info : () -> (ServiceInfo) query;
+  wallet_networks : () -> (vec WalletNetworkInfo) query;
+  whoami : () -> (principal) query;
+}

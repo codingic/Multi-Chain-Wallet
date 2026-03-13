@@ -1,108 +1,67 @@
+import {
+  createPublicClient,
+  encodeFunctionData,
+  erc20Abi,
+  formatUnits as formatViemUnits,
+  getAddress,
+  http,
+  isAddress,
+  parseUnits as parseViemUnits
+} from 'viem';
 import { normalizeNetworkId } from '../config/networks';
-
-function getRpcUrl(config) {
-  const key = config?.rpcEnvKey;
-  if (!key) return '';
-  return String(process.env[key] || '').trim();
-}
-
-function stripHexPrefix(value) {
-  return String(value || '').replace(/^0x/i, '');
-}
+import { getConfiguredRpcUrl } from '../config/rpc';
 
 function ensureHexAddress(value, label) {
   const normalized = String(value || '').trim();
-  if (!/^0x[a-fA-F0-9]{40}$/.test(normalized)) {
+  if (!isAddress(normalized)) {
     throw new Error(`${label} 不是合法的 EVM 地址`);
   }
-  return normalized;
-}
-
-function bigintToHex(value) {
-  return `0x${value.toString(16)}`;
-}
-
-function hexToBigInt(value) {
-  const normalized = String(value || '0x0');
-  if (!normalized.startsWith('0x')) return BigInt(normalized);
-  return BigInt(normalized);
-}
-
-function padHexTo32Bytes(hexWithoutPrefix) {
-  return String(hexWithoutPrefix || '').padStart(64, '0');
+  return getAddress(normalized);
 }
 
 function formatUnits(value, decimals) {
-  const divisor = 10n ** BigInt(decimals);
-  const whole = value / divisor;
-  const fraction = value % divisor;
-  if (fraction === 0n) return whole.toString();
-
-  const fractionText = fraction.toString().padStart(decimals, '0').replace(/0+$/, '');
-  return `${whole.toString()}.${fractionText}`;
+  return formatViemUnits(value, decimals);
 }
 
 function parseUnits(value, decimals) {
   const raw = String(value || '').trim();
-  if (!/^\d+(\.\d+)?$/.test(raw)) {
-    throw new Error('数量格式不正确');
+  try {
+    return parseViemUnits(raw, decimals);
+  } catch {
+    throw new Error(decimals > 0 ? `数量最多支持 ${decimals} 位小数` : '数量格式不正确');
   }
-  const [wholeRaw, fractionRaw = ''] = raw.split('.');
-  if (fractionRaw.length > decimals) {
-    throw new Error(`数量最多支持 ${decimals} 位小数`);
-  }
-
-  const whole = BigInt(wholeRaw || '0');
-  const paddedFraction = `${fractionRaw}${'0'.repeat(decimals - fractionRaw.length)}`;
-  const fraction = BigInt(paddedFraction || '0');
-  return whole * 10n ** BigInt(decimals) + fraction;
 }
 
-async function rpcRequest(config, method, params) {
-  const rpcUrl = getRpcUrl(config);
+const publicClientCache = new Map();
+
+function getPublicClient(config) {
+  const rpcUrl = getConfiguredRpcUrl(config);
   if (!rpcUrl) {
-    throw new Error(`未配置 ${config?.title || 'EVM'} RPC，请设置环境变量 ${config?.rpcEnvKey}`);
+    throw new Error(`未配置 ${config?.title || 'EVM'} RPC`);
   }
 
-  const response = await fetch(rpcUrl, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json'
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: `${method}-${Date.now()}`,
-      method,
-      params
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`RPC HTTP ${response.status}`);
+  const chainId = Number(config?.chainId || 0);
+  const cacheKey = `${chainId}:${rpcUrl}`;
+  if (!publicClientCache.has(cacheKey)) {
+    publicClientCache.set(
+      cacheKey,
+      createPublicClient({
+        transport: http(rpcUrl)
+      })
+    );
   }
 
-  const payload = await response.json();
-  if (payload?.error) {
-    throw new Error(payload.error.message || `${method} failed`);
-  }
-  return payload?.result;
-}
-
-function buildErc20TransferData(toAddress, amount) {
-  const to = ensureHexAddress(toAddress, 'To 地址');
-  return `0xa9059cbb${padHexTo32Bytes(stripHexPrefix(to))}${padHexTo32Bytes(amount.toString(16))}`;
-}
-
-function buildErc20BalanceOfData(address) {
-  return `0x70a08231${padHexTo32Bytes(stripHexPrefix(ensureHexAddress(address, '地址')))}`;
+  return publicClientCache.get(cacheKey);
 }
 
 async function getEvmFeeConfig(config) {
-  const gasPrice = hexToBigInt(await rpcRequest(config, 'eth_gasPrice', []));
+  const client = getPublicClient(config);
+  const gasPrice = await client.getGasPrice();
   let priorityFee = 1_000_000_000n;
 
   try {
-    priorityFee = hexToBigInt(await rpcRequest(config, 'eth_maxPriorityFeePerGas', []));
+    const feeHex = await client.request({ method: 'eth_maxPriorityFeePerGas' });
+    priorityFee = BigInt(String(feeHex || '0x0'));
   } catch {
     if (gasPrice > 0n) {
       priorityFee = gasPrice / 10n || 1_000_000_000n;
@@ -122,33 +81,35 @@ async function getEvmFeeConfig(config) {
 }
 
 async function buildEvmTransferRequest(network, config, asset, fromAddress, toAddress, amount) {
+  const client = getPublicClient(config);
   const from = ensureHexAddress(fromAddress, 'From 地址');
   const to = ensureHexAddress(toAddress, 'To 地址');
-  const nonce = hexToBigInt(await rpcRequest(config, 'eth_getTransactionCount', [from, 'pending']));
+  const nonce = await client.getTransactionCount({
+    address: from,
+    blockTag: 'pending'
+  });
 
   let transactionTo = to;
-  let data = '';
+  let data;
   let value = 0n;
 
   if (asset?.kind === 'token') {
     transactionTo = ensureHexAddress(asset?.tokenAddress || '', 'Token 合约地址');
-    data = buildErc20TransferData(to, parseUnits(amount, asset?.decimals ?? 18));
+    data = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: 'transfer',
+      args: [to, parseUnits(amount, asset?.decimals ?? 18)]
+    });
   } else {
     value = parseUnits(amount, config?.nativeDecimals ?? 18);
   }
 
-  const estimateParams = {
-    from,
-    to: transactionTo
-  };
-  if (value > 0n) {
-    estimateParams.value = bigintToHex(value);
-  }
-  if (data) {
-    estimateParams.data = data;
-  }
-
-  const gasEstimate = hexToBigInt(await rpcRequest(config, 'eth_estimateGas', [estimateParams]));
+  const gasEstimate = await client.estimateGas({
+    account: from,
+    to: transactionTo,
+    value,
+    data
+  });
   const gas = gasEstimate + gasEstimate / 5n;
   const fees = await getEvmFeeConfig(config);
 
@@ -167,8 +128,9 @@ async function buildEvmTransferRequest(network, config, asset, fromAddress, toAd
 
 export async function queryEvmNativeBalance(network, config, address) {
   try {
+    const client = getPublicClient(config);
     const account = ensureHexAddress(address, '地址');
-    const balanceWei = hexToBigInt(await rpcRequest(config, 'eth_getBalance', [account, 'latest']));
+    const balanceWei = await client.getBalance({ address: account });
     return {
       ok: true,
       data: {
@@ -192,16 +154,15 @@ export async function queryEvmNativeBalance(network, config, address) {
 
 export async function queryEvmTokenBalance(network, config, address, tokenAddress, decimals = 18) {
   try {
+    const client = getPublicClient(config);
     const account = ensureHexAddress(address, '地址');
     const token = ensureHexAddress(tokenAddress, 'Token 合约地址');
-    const result = await rpcRequest(config, 'eth_call', [
-      {
-        to: token,
-        data: buildErc20BalanceOfData(account)
-      },
-      'latest'
-    ]);
-    const rawAmount = hexToBigInt(result || '0x0');
+    const rawAmount = await client.readContract({
+      abi: erc20Abi,
+      address: token,
+      functionName: 'balanceOf',
+      args: [account]
+    });
     return {
       ok: true,
       data: {
@@ -246,8 +207,7 @@ export async function sendEvmTransactionWithSigner(
     if (!signResult.ok) return signResult;
 
     const signedTx = signResult.data?.signedTx || '';
-    const rpcUrl = getRpcUrl(config);
-    if (!rpcUrl) {
+    if (!getConfiguredRpcUrl(config)) {
       return {
         ok: true,
         data: {
@@ -257,12 +217,15 @@ export async function sendEvmTransactionWithSigner(
           signedTx,
           signedTxEncoding: 'hex',
           broadcastRequest: null,
-          message: `交易已签名，但未配置 ${config?.rpcEnvKey}，无法广播`
+          message: `交易已签名，但未配置 ${config?.title || 'EVM'} RPC，无法广播`
         }
       };
     }
 
-    const txId = await rpcRequest(config, 'eth_sendRawTransaction', [signedTx]);
+    const client = getPublicClient(config);
+    const txId = await client.sendRawTransaction({
+      serializedTransaction: signedTx
+    });
     return {
       ok: true,
       data: {

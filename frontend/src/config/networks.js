@@ -2,6 +2,20 @@ export const TOKEN_VLIST_HEIGHT = 420;
 export const TOKEN_VLIST_ROW_HEIGHT = 124;
 export const TOKEN_VLIST_OVERSCAN = 3;
 
+export const DEFAULT_RPC_URLS = {
+  ethereum: 'https://ethereum-rpc.publicnode.com',
+  sepolia: 'https://ethereum-sepolia-rpc.publicnode.com',
+  base: 'https://base-rpc.publicnode.com',
+  bsc: 'https://bsc-rpc.publicnode.com',
+  arbitrum: 'https://arbitrum-one-rpc.publicnode.com',
+  optimism: 'https://optimism-rpc.publicnode.com',
+  avalanche: 'https://avalanche-c-chain-rpc.publicnode.com',
+  okx: 'https://xlayerrpc.okx.com',
+  polygon: 'https://polygon-bor-rpc.publicnode.com',
+  solana: 'https://api.mainnet-beta.solana.com',
+  bitcoin: 'https://blockstream.info/api'
+};
+
 function createEvmNetwork(config) {
   return {
     ...config,
@@ -19,7 +33,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'Token 合约地址',
     tokenSymbol: 'USDC',
     chainId: 1,
-    rpcEnvKey: 'RPC_ETHEREUM'
+    rpcEnvKey: 'RPC_ETHEREUM',
+    defaultRpcUrl: DEFAULT_RPC_URLS.ethereum
   }),
   sepolia: createEvmNetwork({
     title: 'Sepolia',
@@ -28,7 +43,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'ERC20 合约地址',
     tokenSymbol: 'USDC',
     chainId: 11155111,
-    rpcEnvKey: 'RPC_SEPOLIA'
+    rpcEnvKey: 'RPC_SEPOLIA',
+    defaultRpcUrl: DEFAULT_RPC_URLS.sepolia
   }),
   base: createEvmNetwork({
     title: 'Base',
@@ -37,7 +53,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'Token 合约地址',
     tokenSymbol: 'USDC',
     chainId: 8453,
-    rpcEnvKey: 'RPC_BASE'
+    rpcEnvKey: 'RPC_BASE',
+    defaultRpcUrl: DEFAULT_RPC_URLS.base
   }),
   bsc: createEvmNetwork({
     title: 'BNB Smart Chain',
@@ -46,7 +63,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'BEP20 合约地址',
     tokenSymbol: 'USDT',
     chainId: 56,
-    rpcEnvKey: 'RPC_BSC'
+    rpcEnvKey: 'RPC_BSC',
+    defaultRpcUrl: DEFAULT_RPC_URLS.bsc
   }),
   arbitrum: createEvmNetwork({
     title: 'Arbitrum',
@@ -55,7 +73,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'ERC20 合约地址',
     tokenSymbol: 'USDC',
     chainId: 42161,
-    rpcEnvKey: 'RPC_ARBITRUM'
+    rpcEnvKey: 'RPC_ARBITRUM',
+    defaultRpcUrl: DEFAULT_RPC_URLS.arbitrum
   }),
   optimism: createEvmNetwork({
     title: 'Optimism',
@@ -64,7 +83,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'ERC20 合约地址',
     tokenSymbol: 'USDC',
     chainId: 10,
-    rpcEnvKey: 'RPC_OPTIMISM'
+    rpcEnvKey: 'RPC_OPTIMISM',
+    defaultRpcUrl: DEFAULT_RPC_URLS.optimism
   }),
   avalanche: createEvmNetwork({
     title: 'Avalanche',
@@ -73,7 +93,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'ERC20 合约地址',
     tokenSymbol: 'USDC.e',
     chainId: 43114,
-    rpcEnvKey: 'RPC_AVALANCHE'
+    rpcEnvKey: 'RPC_AVALANCHE',
+    defaultRpcUrl: DEFAULT_RPC_URLS.avalanche
   }),
   okx: createEvmNetwork({
     title: 'OKX Chain',
@@ -82,7 +103,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'ERC20 合约地址',
     tokenSymbol: 'USDT',
     chainId: 66,
-    rpcEnvKey: 'RPC_OKX'
+    rpcEnvKey: 'RPC_OKX',
+    defaultRpcUrl: DEFAULT_RPC_URLS.okx
   }),
   polygon: createEvmNetwork({
     title: 'Polygon',
@@ -91,7 +113,8 @@ export const NETWORK_CONFIG = {
     tokenLabel: 'ERC20 合约地址',
     tokenSymbol: 'USDC',
     chainId: 137,
-    rpcEnvKey: 'RPC_POLYGON'
+    rpcEnvKey: 'RPC_POLYGON',
+    defaultRpcUrl: DEFAULT_RPC_URLS.polygon
   }),
   'internet-computer': {
     title: 'Internet Computer',
@@ -99,8 +122,9 @@ export const NETWORK_CONFIG = {
     nativeLabel: '账户地址',
     tokenLabel: 'ICRC Token Canister',
     tokenSymbol: 'ICRC',
-    family: 'unsupported',
-    showToken: true
+    family: 'icp',
+    nativeDecimals: 8,
+    showToken: false
   },
   bitcoin: {
     title: 'Bitcoin',
@@ -108,7 +132,10 @@ export const NETWORK_CONFIG = {
     nativeLabel: 'BTC 地址',
     tokenLabel: 'Token 地址',
     tokenSymbol: '',
-    family: 'unsupported',
+    family: 'bitcoin',
+    nativeDecimals: 8,
+    rpcEnvKey: 'RPC_BITCOIN',
+    defaultRpcUrl: DEFAULT_RPC_URLS.bitcoin,
     showToken: false
   },
   solana: {
@@ -117,8 +144,11 @@ export const NETWORK_CONFIG = {
     nativeLabel: 'Solana 地址',
     tokenLabel: 'SPL Token Mint',
     tokenSymbol: 'USDC',
-    family: 'unsupported',
-    showToken: true
+    family: 'solana',
+    nativeDecimals: 9,
+    rpcEnvKey: 'RPC_SOLANA',
+    defaultRpcUrl: DEFAULT_RPC_URLS.solana,
+    showToken: false
   }
 };
 

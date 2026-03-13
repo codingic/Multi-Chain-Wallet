@@ -1,0 +1,7 @@
+(variant {
+    Init = record {
+         ecdsa_key_name = "key_1";
+         ic_root_key_der = null;
+         cycles_ledger = opt principal "um5iw-rqaaa-aaaaq-qaaba-cai";
+     }
+  })

@@ -34,8 +34,12 @@ name = "backend"
 version = "0.1.0"
 dependencies = [
  "candid",
+ "crc32fast",
  "ic-cdk",
  "ic-stable-structures",
+ "serde",
+ "serde_bytes",
+ "sha2",
 ]
 
 [[package]]

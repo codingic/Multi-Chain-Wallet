@@ -110,9 +110,54 @@ function parseWalletNetworkInfo(row) {
   return { id };
 }
 
+function parseAllowSigningResponse(resp) {
+  return {
+    ready: Boolean(resp?.ready),
+    allowanceRefreshed: Boolean(resp?.allowance_refreshed),
+    message: readOpt(resp?.message) || ''
+  };
+}
+
 export async function loadBackendActor() {
   const mod = await import('declarations/backend');
   return mod?.backend || null;
+}
+
+export async function loadAuthenticatedBackendActor(identity) {
+  const mod = await import('declarations/backend');
+  if (!mod?.canisterId || typeof mod?.createActor !== 'function') {
+    return mod?.backend || null;
+  }
+  return mod.createActor(mod.canisterId, {
+    agentOptions: {
+      identity
+    }
+  });
+}
+
+export async function ensureSignerAllowance(identity) {
+  try {
+    const actor = await loadAuthenticatedBackendActor(identity);
+    const method = actor?.allow_signing;
+    if (typeof method !== 'function') {
+      return { ok: false, error: '后端未暴露 allow_signing 接口' };
+    }
+
+    const result = await method();
+    if (result?.Ok) {
+      return { ok: true, data: parseAllowSigningResponse(result.Ok) };
+    }
+    if (result?.Err) {
+      return { ok: false, error: formatWalletError(result.Err) };
+    }
+
+    return { ok: false, error: 'allow_signing 返回格式无法识别' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : '初始化 signer sponsor 失败'
+    };
+  }
 }
 
 export async function loadBackendSnapshot() {
